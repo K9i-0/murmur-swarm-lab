@@ -13,7 +13,7 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
-const title = "MURMUR — Collective Systems Laboratory";
+const title = "MURMUR — 小鳥の群飛行ラボ";
 const description =
   "羽ばたく小鳥の群れに木の実・タカ・風・衝撃波で干渉し、旋回と再集合を観察できるインタラクティブ群飛行シミュレーター。";
 
@@ -25,7 +25,7 @@ export async function generateMetadata(): Promise<Metadata> {
     "localhost:3000";
   const protocol = incomingHeaders.get("x-forwarded-proto") ?? "https";
   const origin = `${protocol}://${host}`;
-  const imageUrl = new URL("/og-v3.png", origin).toString();
+  const imageUrl = new URL("/og-v4.png", origin).toString();
 
   return {
     metadataBase: new URL(origin),

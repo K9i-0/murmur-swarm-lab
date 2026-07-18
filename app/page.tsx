@@ -83,6 +83,129 @@ function makeBoid(width: number, height: number): Boid {
   };
 }
 
+function drawFlightField(
+  context: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  time: number,
+) {
+  const horizon = height * 0.84;
+  const sky = context.createLinearGradient(0, 0, 0, height);
+  sky.addColorStop(0, "#061426");
+  sky.addColorStop(0.48, "#082a53");
+  sky.addColorStop(0.76, "#23467a");
+  sky.addColorStop(0.9, "#b46f78");
+  sky.addColorStop(1, "#071528");
+  context.fillStyle = sky;
+  context.fillRect(0, 0, width, height);
+
+  context.save();
+  for (let index = 0; index < 120; index += 1) {
+    const x = (((index * 97) % 997) / 997) * width;
+    const y = (((index * 53) % 389) / 389) * height * 0.73;
+    const twinkle = Math.sin(time * 0.0012 + index * 1.7) * 0.05;
+    context.fillStyle = `rgba(245, 216, 190, ${0.11 + (index % 5) * 0.035 + twinkle})`;
+    context.fillRect(x, y, index % 17 === 0 ? 1.7 : 1, index % 17 === 0 ? 1.7 : 1);
+  }
+
+  context.strokeStyle = "rgba(146, 181, 217, 0.075)";
+  context.lineWidth = 1;
+  context.beginPath();
+  for (let x = 48; x < width; x += 48) {
+    context.moveTo(x, 0);
+    context.lineTo(x, horizon);
+  }
+  for (let y = 48; y < horizon; y += 48) {
+    context.moveTo(0, y);
+    context.lineTo(width, y);
+  }
+  context.stroke();
+
+  const radarX = width * 0.78;
+  const radarY = height * 0.42;
+  context.strokeStyle = "rgba(255, 153, 113, 0.11)";
+  for (let radius = 46; radius < Math.min(width, height) * 0.44; radius += 52) {
+    context.beginPath();
+    context.arc(radarX, radarY, radius, 0, Math.PI * 2);
+    context.stroke();
+  }
+  for (let angle = 0; angle < Math.PI * 2; angle += Math.PI / 6) {
+    context.beginPath();
+    context.moveTo(radarX, radarY);
+    context.lineTo(
+      radarX + Math.cos(angle) * Math.min(width, height) * 0.42,
+      radarY + Math.sin(angle) * Math.min(width, height) * 0.42,
+    );
+    context.stroke();
+  }
+
+  context.fillStyle = "rgba(255, 211, 171, 0.9)";
+  context.beginPath();
+  context.arc(width * 0.9, height * 0.79, Math.max(7, width * 0.012), 0, Math.PI * 2);
+  context.fill();
+  context.fillStyle = "#9e6879";
+  context.beginPath();
+  context.arc(
+    width * 0.9 - Math.max(4, width * 0.006),
+    height * 0.79 - Math.max(3, width * 0.004),
+    Math.max(7, width * 0.012),
+    0,
+    Math.PI * 2,
+  );
+  context.fill();
+
+  const mountain = (base: number, amplitude: number, color: string, phase: number) => {
+    context.fillStyle = color;
+    context.beginPath();
+    context.moveTo(0, height);
+    context.lineTo(0, base);
+    for (let x = 0; x <= width + 24; x += 24) {
+      const y =
+        base -
+        Math.abs(Math.sin(x * 0.009 + phase)) * amplitude -
+        Math.abs(Math.sin(x * 0.023 + phase * 2)) * amplitude * 0.38;
+      context.lineTo(x, y);
+    }
+    context.lineTo(width, height);
+    context.closePath();
+    context.fill();
+  };
+  mountain(horizon + 12, height * 0.055, "rgba(22, 42, 76, 0.86)", 1.3);
+  mountain(horizon + 25, height * 0.082, "rgba(6, 24, 48, 0.96)", 3.6);
+
+  const water = context.createLinearGradient(0, horizon + 22, 0, height);
+  water.addColorStop(0, "rgba(37, 62, 93, 0.45)");
+  water.addColorStop(1, "rgba(5, 18, 35, 0.95)");
+  context.fillStyle = water;
+  context.fillRect(0, horizon + 25, width, height - horizon);
+  context.strokeStyle = "rgba(244, 176, 148, 0.13)";
+  for (let line = 0; line < 7; line += 1) {
+    const y = horizon + 32 + line * 9;
+    context.beginPath();
+    context.moveTo(width * (0.35 + line * 0.015), y);
+    context.lineTo(width * (0.67 - line * 0.012), y);
+    context.stroke();
+  }
+
+  context.translate(58, height - 68);
+  context.strokeStyle = "rgba(245, 216, 190, 0.48)";
+  context.lineWidth = 1;
+  context.beginPath();
+  context.moveTo(-22, 0);
+  context.lineTo(22, 0);
+  context.moveTo(0, -22);
+  context.lineTo(0, 22);
+  context.stroke();
+  context.fillStyle = "rgba(245, 216, 190, 0.62)";
+  context.font = "9px monospace";
+  context.textAlign = "center";
+  context.fillText("N", 0, -29);
+  context.fillText("S", 0, 34);
+  context.fillText("W", -30, 3);
+  context.fillText("E", 30, 3);
+  context.restore();
+}
+
 function RangeControl({
   label,
   value,
@@ -240,23 +363,7 @@ export default function Home() {
       const p = paramsRef.current;
       const boids = boidsRef.current;
       const pointer = pointerRef.current;
-      const fade = p.trails ? 0.19 : 0.94;
-      context.fillStyle = `rgba(5, 15, 14, ${fade})`;
-      context.fillRect(0, 0, width, height);
-
-      context.strokeStyle = "rgba(170, 216, 192, 0.055)";
-      context.lineWidth = 1;
-      const grid = 48;
-      context.beginPath();
-      for (let x = grid; x < width; x += grid) {
-        context.moveTo(x, 0);
-        context.lineTo(x, height);
-      }
-      for (let y = grid; y < height; y += grid) {
-        context.moveTo(0, y);
-        context.lineTo(width, y);
-      }
-      context.stroke();
+      drawFlightField(context, width, height, time);
 
       let neighborTotal = 0;
       const perceptionSq = p.perception * p.perception;
@@ -365,17 +472,19 @@ export default function Home() {
         context.translate(boid.x, boid.y);
         context.rotate(angle);
         context.strokeStyle = highlight
-          ? "rgba(255, 122, 72, 0.55)"
-          : "rgba(216, 239, 226, 0.24)";
+          ? "rgba(255, 148, 108, 0.62)"
+          : p.trails
+            ? "rgba(245, 216, 190, 0.3)"
+            : "rgba(245, 216, 190, 0.12)";
         context.lineWidth = 1;
         context.beginPath();
-        context.moveTo(-10, 0);
+        context.moveTo(p.trails ? -17 : -8, 0);
         context.lineTo(-5, 0);
         context.stroke();
 
         context.fillStyle = highlight
-          ? "rgba(255, 121, 72, 0.88)"
-          : "rgba(231, 242, 233, 0.78)";
+          ? "rgba(255, 148, 108, 0.92)"
+          : "rgba(248, 221, 199, 0.82)";
         context.beginPath();
         context.moveTo(0.5, -0.5);
         context.quadraticCurveTo(-2, -2.3, -5.8, -wingSpan);
@@ -385,7 +494,7 @@ export default function Home() {
         context.closePath();
         context.fill();
 
-        context.fillStyle = highlight ? "#ff7948" : "#e7f2e9";
+        context.fillStyle = highlight ? "#ff946c" : "#f8ddc7";
         context.beginPath();
         context.moveTo(5.2, 0);
         context.quadraticCurveTo(1.5, -2.1, -4.7, -1.35);
@@ -397,14 +506,14 @@ export default function Home() {
         context.closePath();
         context.fill();
 
-        context.fillStyle = "#ffb052";
+        context.fillStyle = "#ffb378";
         context.beginPath();
         context.moveTo(5.2, 0);
         context.lineTo(7.2, -0.9);
         context.lineTo(7.2, 0.9);
         context.closePath();
         context.fill();
-        context.fillStyle = "#07110f";
+        context.fillStyle = "#071528";
         context.beginPath();
         context.arc(2.5, -0.72, 0.48, 0, Math.PI * 2);
         context.fill();
@@ -585,6 +694,22 @@ export default function Home() {
             </p>
           </div>
 
+          <div className="tool-dock" aria-label="干渉ツール">
+            {TOOLS.map((tool) => (
+              <button
+                key={tool.id}
+                type="button"
+                className={activeTool === tool.id ? "active" : ""}
+                aria-pressed={activeTool === tool.id}
+                onClick={() => chooseTool(tool.id)}
+              >
+                <span aria-hidden="true">{tool.icon}</span>
+                {tool.label}
+                <small>{tool.hint}</small>
+              </button>
+            ))}
+          </div>
+
           <div className="canvas-frame">
             <canvas
               ref={canvasRef}
@@ -624,21 +749,6 @@ export default function Home() {
                 pointerRef.current.active = false;
               }}
             />
-
-            <div className="tool-dock" aria-label="干渉ツール">
-              {TOOLS.map((tool) => (
-                <button
-                  key={tool.id}
-                  type="button"
-                  className={activeTool === tool.id ? "active" : ""}
-                  aria-pressed={activeTool === tool.id}
-                  onClick={() => chooseTool(tool.id)}
-                >
-                  <span aria-hidden="true">{tool.icon}</span>
-                  {tool.label}
-                </button>
-              ))}
-            </div>
 
             <div className="canvas-label top-left">
               <span>SPECIMEN</span>
@@ -702,7 +812,13 @@ export default function Home() {
               <strong>{MISSIONS[activeMission].title}</strong>
               <p>{MISSIONS[activeMission].description}</p>
             </div>
-            <div className="mission-progress" aria-label={`達成度 ${Math.round(missionProgress)}%`}>
+            <div
+              className="mission-progress"
+              aria-label={`達成度 ${Math.round(missionProgress)}%`}
+              style={
+                { "--mission-progress": `${missionProgress * 3.6}deg` } as React.CSSProperties
+              }
+            >
               <i style={{ width: `${missionProgress}%` }} />
               <span>{missionProgress >= 100 ? "COMPLETE!" : `${Math.round(missionProgress)}%`}</span>
             </div>
@@ -719,6 +835,7 @@ export default function Home() {
                   onClick={() => selectPreset(name)}
                 >
                   <span>0{index + 1}</span>
+                  <i aria-hidden="true" className={`preset-art preset-art-${index + 1}`} />
                   {name}
                 </button>
               ))}
