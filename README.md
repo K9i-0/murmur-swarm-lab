@@ -1,12 +1,13 @@
 # MURMUR
 
-![MURMUR — Collective Systems Playground](public/og-v2.png)
+![MURMUR — Collective Flight Laboratory](public/og-v3.png)
 
-MURMUR is an interactive collective-systems playground based on Reynolds' Boids model. A swarm of tiny mochi characters follows simple local rules while the user changes its environment in real time.
+MURMUR is an interactive collective-flight laboratory based on Reynolds' Boids model. A flock of animated small birds follows simple local rules while the user changes its environment in real time.
 
 ## Features
 
-- Four interaction tools: food, predator, wind, and shockwave
+- Four interaction tools: seeds, hawk, wind, and shockwave
+- Animated wingbeats and direction-aware flying birds
 - Three short missions with live progress tracking
 - Adjustable separation, alignment, cohesion, perception, speed, and noise
 - Murmuration, bait-ball, and migration presets

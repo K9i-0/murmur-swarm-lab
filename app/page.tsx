@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
-type Boid = { x: number; y: number; vx: number; vy: number };
+type Boid = { x: number; y: number; vx: number; vy: number; phase: number };
 type Tool = "food" | "predator" | "wind" | "shockwave";
 type Params = {
   population: number;
@@ -49,8 +49,8 @@ const PRESETS: Record<string, Params> = {
 };
 
 const TOOLS: Array<{ id: Tool; icon: string; label: string; hint: string }> = [
-  { id: "food", icon: "●", label: "エサ", hint: "近づけて集合" },
-  { id: "predator", icon: "▲", label: "捕食者", hint: "カーソルから逃走" },
+  { id: "food", icon: "●", label: "木の実", hint: "近づけて集合" },
+  { id: "predator", icon: "▲", label: "タカ", hint: "急旋回して逃走" },
   { id: "wind", icon: "≋", label: "風", hint: "なぞった方向へ流す" },
   { id: "shockwave", icon: "◎", label: "衝撃波", hint: "クリックで散開" },
 ];
@@ -60,9 +60,9 @@ const MISSIONS: Array<{
   description: string;
   tool: Tool;
 }> = [
-  { title: "ごはんに集合", description: "エサの周りに70%集める", tool: "food" },
-  { title: "パニック！", description: "捕食者で群れを分断する", tool: "predator" },
-  { title: "みんな同じ向き", description: "風で整列度90%を目指す", tool: "wind" },
+  { title: "木の実に集合", description: "木の実の周りに70%集める", tool: "food" },
+  { title: "タカだ！", description: "タカを飛ばして群れを分断する", tool: "predator" },
+  { title: "編隊飛行", description: "風を使って整列度90%を目指す", tool: "wind" },
 ];
 
 const INITIAL = PRESETS.Murmuration;
@@ -79,6 +79,7 @@ function makeBoid(width: number, height: number): Boid {
     y: height / 2 + Math.sin(angle) * radius,
     vx: Math.cos(angle + Math.PI / 2) * (0.7 + Math.random()),
     vy: Math.sin(angle + Math.PI / 2) * (0.7 + Math.random()),
+    phase: Math.random() * Math.PI * 2,
   };
 }
 
@@ -359,6 +360,7 @@ export default function Home() {
         const speed = Math.hypot(boid.vx, boid.vy) || 1;
         const angle = Math.atan2(boid.vy, boid.vx);
         const highlight = i % 29 === 0;
+        const wingSpan = 4.8 + Math.sin(time * 0.018 + boid.phase) * 2.2;
         context.save();
         context.translate(boid.x, boid.y);
         context.rotate(angle);
@@ -367,17 +369,44 @@ export default function Home() {
           : "rgba(216, 239, 226, 0.24)";
         context.lineWidth = 1;
         context.beginPath();
-        context.moveTo(-9, 0);
-        context.lineTo(-4, 0);
+        context.moveTo(-10, 0);
+        context.lineTo(-5, 0);
         context.stroke();
+
+        context.fillStyle = highlight
+          ? "rgba(255, 121, 72, 0.88)"
+          : "rgba(231, 242, 233, 0.78)";
+        context.beginPath();
+        context.moveTo(0.5, -0.5);
+        context.quadraticCurveTo(-2, -2.3, -5.8, -wingSpan);
+        context.quadraticCurveTo(-3.6, -1.1, -0.5, 0);
+        context.quadraticCurveTo(-3.6, 1.1, -5.8, wingSpan);
+        context.quadraticCurveTo(-2, 2.3, 0.5, 0.5);
+        context.closePath();
+        context.fill();
+
         context.fillStyle = highlight ? "#ff7948" : "#e7f2e9";
         context.beginPath();
-        context.ellipse(0, 0, highlight ? 4.4 : 3.7, highlight ? 3.4 : 2.9, 0, 0, Math.PI * 2);
+        context.moveTo(5.2, 0);
+        context.quadraticCurveTo(1.5, -2.1, -4.7, -1.35);
+        context.lineTo(-6.8, -2.6);
+        context.lineTo(-5.7, 0);
+        context.lineTo(-6.8, 2.6);
+        context.lineTo(-4.7, 1.35);
+        context.quadraticCurveTo(1.5, 2.1, 5.2, 0);
+        context.closePath();
+        context.fill();
+
+        context.fillStyle = "#ffb052";
+        context.beginPath();
+        context.moveTo(5.2, 0);
+        context.lineTo(7.2, -0.9);
+        context.lineTo(7.2, 0.9);
+        context.closePath();
         context.fill();
         context.fillStyle = "#07110f";
         context.beginPath();
-        context.arc(1.5, -0.8, 0.55, 0, Math.PI * 2);
-        context.arc(1.5, 0.8, 0.55, 0, Math.PI * 2);
+        context.arc(2.5, -0.72, 0.48, 0, Math.PI * 2);
         context.fill();
         context.restore();
       }
@@ -417,17 +446,22 @@ export default function Home() {
           context.beginPath();
           context.arc(0, 0, 26 + Math.sin(time * 0.01) * 4, 0, Math.PI * 2);
           context.stroke();
+          context.rotate(Math.atan2(pointer.dy, pointer.dx || 0.01));
           context.fillStyle = "#ff7948";
           context.beginPath();
-          context.moveTo(0, -9);
-          context.lineTo(9, 8);
-          context.lineTo(-9, 8);
+          context.moveTo(11, 0);
+          context.lineTo(2, -3);
+          context.lineTo(-6, -12);
+          context.lineTo(-5, -2.5);
+          context.lineTo(-12, 0);
+          context.lineTo(-5, 2.5);
+          context.lineTo(-6, 12);
+          context.lineTo(2, 3);
           context.closePath();
           context.fill();
           context.fillStyle = "#07110f";
           context.beginPath();
-          context.arc(-2.5, 1, 1, 0, Math.PI * 2);
-          context.arc(2.5, 1, 1, 0, Math.PI * 2);
+          context.arc(4, -1.2, 1, 0, Math.PI * 2);
           context.fill();
         } else if (toolRef.current === "wind") {
           context.strokeStyle = "rgba(171, 225, 201, 0.82)";
@@ -532,7 +566,7 @@ export default function Home() {
           </span>
           <span>MURMUR</span>
         </a>
-        <div className="lab-title">COLLECTIVE SYSTEMS PLAYGROUND</div>
+        <div className="lab-title">COLLECTIVE FLIGHT LABORATORY</div>
         <div className="live-state">
           <span className="live-dot" /> LIVE / {metrics.fps} FPS
         </div>
@@ -542,12 +576,12 @@ export default function Home() {
         <div className="stage-column">
           <div className="stage-heading">
             <div>
-              <p className="eyebrow">FIELD EXPERIMENT 02 / PLAY MODE</p>
-              <h1>群れを、ちょっと<br />つついてみよう。</h1>
+              <p className="eyebrow">FIELD EXPERIMENT 03 / FLIGHT MODE</p>
+              <h1>空の群れを、<br />動かしてみよう。</h1>
             </div>
             <p className="intro">
-              ぷにぷにした「もち」たちは、近くの仲間だけを見て動く。
-              エサや捕食者を動かして、集団のリアクションを観察しよう。
+              小鳥たちは羽ばたきながら、近くの仲間だけを見て飛ぶ。
+              木の実やタカを動かして、群れの旋回と再集合を観察しよう。
             </p>
           </div>
 
@@ -555,7 +589,7 @@ export default function Home() {
             <canvas
               ref={canvasRef}
               tabIndex={0}
-              aria-label={`${activeToolData.label}ツールを選択中の、もち群れシミュレーション`}
+              aria-label={`${activeToolData.label}ツールを選択中の、小鳥の群飛行シミュレーション`}
               onPointerEnter={(event) => {
                 pointerRef.current = { ...pointerRef.current, ...pointerPosition(event), active: true };
               }}
@@ -608,7 +642,7 @@ export default function Home() {
 
             <div className="canvas-label top-left">
               <span>SPECIMEN</span>
-              <strong>MOCHI / A-02</strong>
+              <strong>STARLING / B-01</strong>
             </div>
             <div className="canvas-label top-right">
               <span>POPULATION</span>
@@ -644,7 +678,7 @@ export default function Home() {
           <div className="panel-header">
             <div>
               <p className="eyebrow">PLAY & CONTROL DESK</p>
-              <h2>もちミッション</h2>
+              <h2>小鳥ミッション</h2>
             </div>
             <span className="experiment-id">{completedMissions.length}/3</span>
           </div>
@@ -787,16 +821,16 @@ export default function Home() {
           </div>
 
           <p className="method-note">
-            <span>MOCHI NOTE</span>
-            scared faces included / Reynolds&apos; Boids / local perception
+            <span>FLIGHT NOTE</span>
+            animated wingbeats / Reynolds&apos; Boids / local perception
           </p>
         </aside>
       </section>
 
       <footer className="footer-note">
         <span>MURMUR © 2026</span>
-        <p>POKE THE SWARM → WATCH IT REACT</p>
-        <span>MODEL V2.0</span>
+        <p>DISTURB THE FLOCK → WATCH IT REFORM</p>
+        <span>MODEL V3.0</span>
       </footer>
     </main>
   );

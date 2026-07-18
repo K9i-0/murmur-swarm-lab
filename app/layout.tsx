@@ -15,7 +15,7 @@ const geistMono = Geist_Mono({
 
 const title = "MURMUR — Collective Systems Laboratory";
 const description =
-  "もちの群れにエサ・捕食者・風・衝撃波で干渉し、ミッションにも挑戦できるインタラクティブ・スウォームプレイグラウンド。";
+  "羽ばたく小鳥の群れに木の実・タカ・風・衝撃波で干渉し、旋回と再集合を観察できるインタラクティブ群飛行シミュレーター。";
 
 export async function generateMetadata(): Promise<Metadata> {
   const incomingHeaders = await headers();
@@ -25,7 +25,7 @@ export async function generateMetadata(): Promise<Metadata> {
     "localhost:3000";
   const protocol = incomingHeaders.get("x-forwarded-proto") ?? "https";
   const origin = `${protocol}://${host}`;
-  const imageUrl = new URL("/og-v2.png", origin).toString();
+  const imageUrl = new URL("/og-v3.png", origin).toString();
 
   return {
     metadataBase: new URL(origin),
