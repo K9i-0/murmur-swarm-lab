@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 type Boid = { x: number; y: number; vx: number; vy: number };
+type Tool = "food" | "predator" | "wind" | "shockwave";
 type Params = {
   population: number;
   separation: number;
@@ -16,7 +17,7 @@ type Params = {
 
 const PRESETS: Record<string, Params> = {
   Murmuration: {
-    population: 320,
+    population: 280,
     separation: 1.35,
     alignment: 1.05,
     cohesion: 0.82,
@@ -26,7 +27,7 @@ const PRESETS: Record<string, Params> = {
     trails: true,
   },
   "Bait ball": {
-    population: 420,
+    population: 380,
     separation: 0.92,
     alignment: 0.62,
     cohesion: 1.48,
@@ -36,7 +37,7 @@ const PRESETS: Record<string, Params> = {
     trails: true,
   },
   Migration: {
-    population: 220,
+    population: 200,
     separation: 1.08,
     alignment: 1.7,
     cohesion: 0.38,
@@ -47,7 +48,28 @@ const PRESETS: Record<string, Params> = {
   },
 };
 
+const TOOLS: Array<{ id: Tool; icon: string; label: string; hint: string }> = [
+  { id: "food", icon: "●", label: "エサ", hint: "近づけて集合" },
+  { id: "predator", icon: "▲", label: "捕食者", hint: "カーソルから逃走" },
+  { id: "wind", icon: "≋", label: "風", hint: "なぞった方向へ流す" },
+  { id: "shockwave", icon: "◎", label: "衝撃波", hint: "クリックで散開" },
+];
+
+const MISSIONS: Array<{
+  title: string;
+  description: string;
+  tool: Tool;
+}> = [
+  { title: "ごはんに集合", description: "エサの周りに70%集める", tool: "food" },
+  { title: "パニック！", description: "捕食者で群れを分断する", tool: "predator" },
+  { title: "みんな同じ向き", description: "風で整列度90%を目指す", tool: "wind" },
+];
+
 const INITIAL = PRESETS.Murmuration;
+
+function clamp(value: number, minimum: number, maximum: number) {
+  return Math.max(minimum, Math.min(maximum, value));
+}
 
 function makeBoid(width: number, height: number): Boid {
   const angle = Math.random() * Math.PI * 2;
@@ -106,16 +128,23 @@ export default function Home() {
   const boidsRef = useRef<Boid[]>([]);
   const paramsRef = useRef<Params>(INITIAL);
   const dimensionsRef = useRef({ width: 900, height: 620 });
-  const attractorRef = useRef({ x: 0, y: 0, active: false });
+  const pointerRef = useRef({ x: 0, y: 0, dx: 0, dy: 0, active: false });
+  const shockwavesRef = useRef<Array<{ x: number; y: number; radius: number; age: number }>>([]);
+  const toolRef = useRef<Tool>("food");
   const runningRef = useRef(true);
   const [params, setParams] = useState<Params>(INITIAL);
   const [activePreset, setActivePreset] = useState("Murmuration");
+  const [activeTool, setActiveTool] = useState<Tool>("food");
   const [running, setRunning] = useState(true);
+  const [activeMission, setActiveMission] = useState(0);
+  const [missionProgress, setMissionProgress] = useState(0);
+  const [completedMissions, setCompletedMissions] = useState<number[]>([]);
   const [metrics, setMetrics] = useState({
     fps: 60,
     polarization: 82,
     cohesion: 74,
     neighbors: 12.4,
+    gather: 0,
   });
 
   useEffect(() => {
@@ -126,11 +155,46 @@ export default function Home() {
     runningRef.current = running;
   }, [running]);
 
+  useEffect(() => {
+    toolRef.current = activeTool;
+  }, [activeTool]);
+
+  useEffect(() => {
+    let candidate = 0;
+    if (activeMission === 0 && activeTool === "food") {
+      candidate = (metrics.gather / 70) * 100;
+    } else if (activeMission === 1 && activeTool === "predator") {
+      candidate = (72 - metrics.cohesion) * 2.85;
+    } else if (activeMission === 2 && activeTool === "wind") {
+      candidate = (metrics.polarization / 90) * 100;
+    }
+    const next = clamp(candidate, 0, 100);
+    setMissionProgress((current) => Math.max(current, next));
+    if (next >= 100) {
+      setCompletedMissions((current) =>
+        current.includes(activeMission) ? current : [...current, activeMission],
+      );
+    }
+  }, [activeMission, activeTool, metrics]);
+
+  const chooseTool = (tool: Tool) => {
+    setActiveTool(tool);
+    toolRef.current = tool;
+    pointerRef.current.active = false;
+  };
+
+  const chooseMission = (index: number) => {
+    setActiveMission(index);
+    setMissionProgress(completedMissions.includes(index) ? 100 : 0);
+    chooseTool(MISSIONS[index].tool);
+  };
+
   const resetSimulation = useCallback(() => {
     const { width, height } = dimensionsRef.current;
     boidsRef.current = Array.from({ length: paramsRef.current.population }, () =>
       makeBoid(width, height),
     );
+    shockwavesRef.current = [];
   }, []);
 
   useEffect(() => {
@@ -166,15 +230,16 @@ export default function Home() {
     resize();
 
     const animate = (time: number) => {
-      const dt = Math.min((time - lastTime) / 16.67, 1.7);
+      const elapsed = Math.max(1, time - lastTime);
+      const dt = Math.min(elapsed / 16.67, 1.7);
       lastTime = time;
-      const instantFps = 1000 / Math.max(1, time - (time - dt * 16.67));
-      frameAverage = frameAverage * 0.92 + instantFps * 0.08;
+      frameAverage = frameAverage * 0.92 + (1000 / elapsed) * 0.08;
 
       const { width, height } = dimensionsRef.current;
       const p = paramsRef.current;
       const boids = boidsRef.current;
-      const fade = p.trails ? 0.16 : 0.92;
+      const pointer = pointerRef.current;
+      const fade = p.trails ? 0.19 : 0.94;
       context.fillStyle = `rgba(5, 15, 14, ${fade})`;
       context.fillRect(0, 0, width, height);
 
@@ -243,14 +308,36 @@ export default function Home() {
               dt;
           }
 
-          const attractor = attractorRef.current;
-          if (attractor.active) {
-            const dx = attractor.x - boid.x;
-            const dy = attractor.y - boid.y;
+          if (pointer.active) {
+            const dx = pointer.x - boid.x;
+            const dy = pointer.y - boid.y;
             const distance = Math.hypot(dx, dy) || 1;
-            boid.vx += (dx / distance) * 0.055 * dt;
-            boid.vy += (dy / distance) * 0.055 * dt;
+            if (toolRef.current === "food") {
+              const strength = clamp(1 - distance / 330, 0.08, 1);
+              boid.vx += (dx / distance) * 0.12 * strength * dt;
+              boid.vy += (dy / distance) * 0.12 * strength * dt;
+            } else if (toolRef.current === "predator" && distance < 210) {
+              const strength = (1 - distance / 210) ** 2;
+              boid.vx -= (dx / distance) * 0.72 * strength * dt;
+              boid.vy -= (dy / distance) * 0.72 * strength * dt;
+            } else if (toolRef.current === "wind" && distance < 190) {
+              const strength = 1 - distance / 190;
+              boid.vx += pointer.dx * 0.025 * strength * dt;
+              boid.vy += pointer.dy * 0.025 * strength * dt;
+            }
           }
+
+          shockwavesRef.current.forEach((wave) => {
+            const dx = boid.x - wave.x;
+            const dy = boid.y - wave.y;
+            const distance = Math.hypot(dx, dy) || 1;
+            const ringDistance = Math.abs(distance - wave.radius);
+            if (ringDistance < 42) {
+              const strength = (1 - ringDistance / 42) * (1 - wave.age / 60);
+              boid.vx += (dx / distance) * 0.9 * strength * dt;
+              boid.vy += (dy / distance) * 0.9 * strength * dt;
+            }
+          });
 
           const noiseAngle = Math.random() * Math.PI * 2;
           boid.vx += Math.cos(noiseAngle) * p.noise * 0.035 * dt;
@@ -258,7 +345,7 @@ export default function Home() {
 
           const velocity = Math.hypot(boid.vx, boid.vy) || 1;
           const minimumSpeed = p.speed * 0.48;
-          const targetSpeed = Math.max(minimumSpeed, Math.min(p.speed, velocity));
+          const targetSpeed = Math.max(minimumSpeed, Math.min(p.speed * 1.45, velocity));
           boid.vx = (boid.vx / velocity) * targetSpeed;
           boid.vy = (boid.vy / velocity) * targetSpeed;
           boid.x = (boid.x + boid.vx * dt + width) % width;
@@ -270,29 +357,100 @@ export default function Home() {
       for (let i = 0; i < boids.length; i += 1) {
         const boid = boids[i];
         const speed = Math.hypot(boid.vx, boid.vy) || 1;
-        const nx = boid.vx / speed;
-        const ny = boid.vy / speed;
-        const highlight = i % 31 === 0;
+        const angle = Math.atan2(boid.vy, boid.vx);
+        const highlight = i % 29 === 0;
+        context.save();
+        context.translate(boid.x, boid.y);
+        context.rotate(angle);
         context.strokeStyle = highlight
-          ? "rgba(255, 122, 72, 0.95)"
-          : "rgba(215, 241, 225, 0.78)";
-        context.lineWidth = highlight ? 1.8 : 1.15;
-        context.beginPath();
-        context.moveTo(boid.x - nx * 4.5, boid.y - ny * 4.5);
-        context.lineTo(boid.x + nx * 5.5, boid.y + ny * 5.5);
-        context.stroke();
-      }
-
-      if (attractorRef.current.active) {
-        const { x, y } = attractorRef.current;
-        context.strokeStyle = "rgba(255, 122, 72, 0.72)";
+          ? "rgba(255, 122, 72, 0.55)"
+          : "rgba(216, 239, 226, 0.24)";
         context.lineWidth = 1;
         context.beginPath();
-        context.arc(x, y, 16 + Math.sin(time * 0.006) * 4, 0, Math.PI * 2);
+        context.moveTo(-9, 0);
+        context.lineTo(-4, 0);
         context.stroke();
-        context.fillStyle = "rgba(255, 122, 72, 0.9)";
-        context.fillRect(x - 1.5, y - 1.5, 3, 3);
+        context.fillStyle = highlight ? "#ff7948" : "#e7f2e9";
+        context.beginPath();
+        context.ellipse(0, 0, highlight ? 4.4 : 3.7, highlight ? 3.4 : 2.9, 0, 0, Math.PI * 2);
+        context.fill();
+        context.fillStyle = "#07110f";
+        context.beginPath();
+        context.arc(1.5, -0.8, 0.55, 0, Math.PI * 2);
+        context.arc(1.5, 0.8, 0.55, 0, Math.PI * 2);
+        context.fill();
+        context.restore();
       }
+
+      shockwavesRef.current.forEach((wave) => {
+        wave.radius += 7 * dt;
+        wave.age += dt;
+        context.strokeStyle = `rgba(255, 121, 72, ${clamp(0.8 - wave.age / 70, 0, 0.8)})`;
+        context.lineWidth = 1.5;
+        context.beginPath();
+        context.arc(wave.x, wave.y, wave.radius, 0, Math.PI * 2);
+        context.stroke();
+      });
+      shockwavesRef.current = shockwavesRef.current.filter((wave) => wave.age < 60);
+
+      if (pointer.active) {
+        const { x, y } = pointer;
+        context.save();
+        context.translate(x, y);
+        if (toolRef.current === "food") {
+          context.strokeStyle = "rgba(255, 121, 72, 0.7)";
+          context.lineWidth = 1;
+          context.beginPath();
+          context.arc(0, 0, 18 + Math.sin(time * 0.006) * 3, 0, Math.PI * 2);
+          context.stroke();
+          context.fillStyle = "#ff7948";
+          context.beginPath();
+          context.arc(0, 0, 5, 0, Math.PI * 2);
+          context.fill();
+          context.fillStyle = "#e7f2e9";
+          context.beginPath();
+          context.arc(-1.5, -1.2, 0.8, 0, Math.PI * 2);
+          context.fill();
+        } else if (toolRef.current === "predator") {
+          context.strokeStyle = "rgba(255, 121, 72, 0.78)";
+          context.lineWidth = 1.5;
+          context.beginPath();
+          context.arc(0, 0, 26 + Math.sin(time * 0.01) * 4, 0, Math.PI * 2);
+          context.stroke();
+          context.fillStyle = "#ff7948";
+          context.beginPath();
+          context.moveTo(0, -9);
+          context.lineTo(9, 8);
+          context.lineTo(-9, 8);
+          context.closePath();
+          context.fill();
+          context.fillStyle = "#07110f";
+          context.beginPath();
+          context.arc(-2.5, 1, 1, 0, Math.PI * 2);
+          context.arc(2.5, 1, 1, 0, Math.PI * 2);
+          context.fill();
+        } else if (toolRef.current === "wind") {
+          context.strokeStyle = "rgba(171, 225, 201, 0.82)";
+          context.lineWidth = 1.4;
+          for (let offset = -9; offset <= 9; offset += 9) {
+            context.beginPath();
+            context.moveTo(-18, offset);
+            context.quadraticCurveTo(0, offset - 4, 18, offset);
+            context.stroke();
+          }
+        } else {
+          context.strokeStyle = "rgba(255, 121, 72, 0.8)";
+          context.lineWidth = 1;
+          context.beginPath();
+          context.arc(0, 0, 14, 0, Math.PI * 2);
+          context.arc(0, 0, 5, 0, Math.PI * 2);
+          context.stroke();
+        }
+        context.restore();
+      }
+
+      pointer.dx *= 0.88;
+      pointer.dy *= 0.88;
 
       if (time - lastMetrics > 400 && boids.length) {
         lastMetrics = time;
@@ -300,12 +458,20 @@ export default function Home() {
         let vectorY = 0;
         let centerX = 0;
         let centerY = 0;
+        let gathered = 0;
         boids.forEach((boid) => {
           const speed = Math.hypot(boid.vx, boid.vy) || 1;
           vectorX += boid.vx / speed;
           vectorY += boid.vy / speed;
           centerX += boid.x;
           centerY += boid.y;
+          if (
+            pointer.active &&
+            toolRef.current === "food" &&
+            Math.hypot(boid.x - pointer.x, boid.y - pointer.y) < 120
+          ) {
+            gathered += 1;
+          }
         });
         centerX /= boids.length;
         centerY /= boids.length;
@@ -316,13 +482,12 @@ export default function Home() {
           ) / boids.length;
         setMetrics({
           fps: Math.round(Math.min(99, frameAverage)),
-          polarization: Math.round(
-            (Math.hypot(vectorX, vectorY) / boids.length) * 100,
-          ),
+          polarization: Math.round((Math.hypot(vectorX, vectorY) / boids.length) * 100),
           cohesion: Math.round(
-            Math.max(0, Math.min(100, 100 - (spread / Math.hypot(width, height)) * 125)),
+            clamp(100 - (spread / Math.hypot(width, height)) * 125, 0, 100),
           ),
           neighbors: neighborTotal / boids.length,
+          gather: (gathered / boids.length) * 100,
         });
       }
 
@@ -354,6 +519,8 @@ export default function Home() {
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   };
 
+  const activeToolData = TOOLS.find((tool) => tool.id === activeTool) ?? TOOLS[0];
+
   return (
     <main className="lab-shell">
       <header className="topbar">
@@ -365,7 +532,7 @@ export default function Home() {
           </span>
           <span>MURMUR</span>
         </a>
-        <div className="lab-title">COLLECTIVE SYSTEMS LABORATORY</div>
+        <div className="lab-title">COLLECTIVE SYSTEMS PLAYGROUND</div>
         <div className="live-state">
           <span className="live-dot" /> LIVE / {metrics.fps} FPS
         </div>
@@ -375,47 +542,82 @@ export default function Home() {
         <div className="stage-column">
           <div className="stage-heading">
             <div>
-              <p className="eyebrow">FIELD EXPERIMENT 01</p>
-              <h1>群れは、誰が<br />決めている？</h1>
+              <p className="eyebrow">FIELD EXPERIMENT 02 / PLAY MODE</p>
+              <h1>群れを、ちょっと<br />つついてみよう。</h1>
             </div>
             <p className="intro">
-              単純な局所ルールから立ち上がる、複雑な集団運動。
-              パラメーターを動かして秩序の境界を観察する。
+              ぷにぷにした「もち」たちは、近くの仲間だけを見て動く。
+              エサや捕食者を動かして、集団のリアクションを観察しよう。
             </p>
           </div>
 
           <div className="canvas-frame">
             <canvas
               ref={canvasRef}
-              aria-label="ボイド群れシミュレーション。ドラッグで群れを誘導できます。"
+              tabIndex={0}
+              aria-label={`${activeToolData.label}ツールを選択中の、もち群れシミュレーション`}
+              onPointerEnter={(event) => {
+                pointerRef.current = { ...pointerRef.current, ...pointerPosition(event), active: true };
+              }}
               onPointerDown={(event) => {
                 event.currentTarget.setPointerCapture(event.pointerId);
-                attractorRef.current = { ...pointerPosition(event), active: true };
-              }}
-              onPointerMove={(event) => {
-                if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-                  attractorRef.current = { ...pointerPosition(event), active: true };
+                const position = pointerPosition(event);
+                pointerRef.current = { ...position, dx: 0, dy: 0, active: true };
+                if (toolRef.current === "shockwave") {
+                  shockwavesRef.current.push({ ...position, radius: 4, age: 0 });
                 }
               }}
+              onPointerMove={(event) => {
+                const position = pointerPosition(event);
+                const previous = pointerRef.current;
+                pointerRef.current = {
+                  ...position,
+                  dx: position.x - previous.x,
+                  dy: position.y - previous.y,
+                  active: true,
+                };
+              }}
               onPointerUp={(event) => {
-                attractorRef.current.active = false;
-                event.currentTarget.releasePointerCapture(event.pointerId);
+                if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+                  event.currentTarget.releasePointerCapture(event.pointerId);
+                }
+                if (event.pointerType === "touch") pointerRef.current.active = false;
+              }}
+              onPointerLeave={() => {
+                pointerRef.current.active = false;
               }}
               onPointerCancel={() => {
-                attractorRef.current.active = false;
+                pointerRef.current.active = false;
               }}
             />
+
+            <div className="tool-dock" aria-label="干渉ツール">
+              {TOOLS.map((tool) => (
+                <button
+                  key={tool.id}
+                  type="button"
+                  className={activeTool === tool.id ? "active" : ""}
+                  aria-pressed={activeTool === tool.id}
+                  onClick={() => chooseTool(tool.id)}
+                >
+                  <span aria-hidden="true">{tool.icon}</span>
+                  {tool.label}
+                </button>
+              ))}
+            </div>
+
             <div className="canvas-label top-left">
               <span>SPECIMEN</span>
-              <strong>BOIDS / A-01</strong>
+              <strong>MOCHI / A-02</strong>
             </div>
             <div className="canvas-label top-right">
               <span>POPULATION</span>
               <strong>{params.population.toString().padStart(3, "0")}</strong>
             </div>
-            <div className="drag-hint">
-              <span className="crosshair">＋</span>
-              DRAG TO ATTRACT THE SWARM
+            <div className={`tool-reaction ${activeTool}`}>
+              <span aria-hidden="true">{activeToolData.icon}</span>
+              <strong>{activeToolData.label}</strong>
+              <small>{activeToolData.hint}</small>
             </div>
           </div>
 
@@ -441,10 +643,35 @@ export default function Home() {
         <aside className="control-panel" aria-label="シミュレーション設定">
           <div className="panel-header">
             <div>
-              <p className="eyebrow">CONTROL DESK</p>
-              <h2>行動パラメーター</h2>
+              <p className="eyebrow">PLAY & CONTROL DESK</p>
+              <h2>もちミッション</h2>
             </div>
-            <span className="experiment-id">#A01</span>
+            <span className="experiment-id">{completedMissions.length}/3</span>
+          </div>
+
+          <div className="mission-block">
+            <div className="mission-tabs">
+              {MISSIONS.map((mission, index) => (
+                <button
+                  key={mission.title}
+                  type="button"
+                  className={activeMission === index ? "active" : ""}
+                  onClick={() => chooseMission(index)}
+                  aria-label={`ミッション${index + 1}: ${mission.title}`}
+                >
+                  {completedMissions.includes(index) ? "✓" : `0${index + 1}`}
+                </button>
+              ))}
+            </div>
+            <div className="mission-copy">
+              <span>MISSION 0{activeMission + 1}</span>
+              <strong>{MISSIONS[activeMission].title}</strong>
+              <p>{MISSIONS[activeMission].description}</p>
+            </div>
+            <div className="mission-progress" aria-label={`達成度 ${Math.round(missionProgress)}%`}>
+              <i style={{ width: `${missionProgress}%` }} />
+              <span>{missionProgress >= 100 ? "COMPLETE!" : `${Math.round(missionProgress)}%`}</span>
+            </div>
           </div>
 
           <div className="preset-block">
@@ -560,16 +787,16 @@ export default function Home() {
           </div>
 
           <p className="method-note">
-            <span>METHOD</span>
-            Reynolds&apos; Boids model / toroidal field / local perception
+            <span>MOCHI NOTE</span>
+            scared faces included / Reynolds&apos; Boids / local perception
           </p>
         </aside>
       </section>
 
       <footer className="footer-note">
         <span>MURMUR © 2026</span>
-        <p>LOCAL RULES → GLOBAL ORDER</p>
-        <span>MODEL V1.4</span>
+        <p>POKE THE SWARM → WATCH IT REACT</p>
+        <span>MODEL V2.0</span>
       </footer>
     </main>
   );
